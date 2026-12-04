@@ -451,14 +451,6 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       consoleOut.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
     }
 
-    function escapeText(str) {
-      return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
     async function callAdminApi(payload) {
       logOut("Sending request to PlayFab...");
       const res = await fetch("/api/ban", {
@@ -500,7 +492,6 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       await callAdminApi({ action: "unban", banId });
       document.getElementById("lookupBtn").click();
     }
-    window.revokeBan = revokeBan;
 
     document.getElementById("lookupBtn").addEventListener("click", async () => {
       const idType = document.getElementById("lookupIdType").value;
@@ -519,22 +510,26 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       bans.forEach((b) => {
         const div = document.createElement("div");
         div.className = "ban-item";
-        const reasonText = escapeText(b.Reason || "Banned");
-        const activeText = escapeText(String(Boolean(b.Active)));
-        const expiresText = escapeText(b.Expires || "Permanent");
-        const banIdAttr = escapeText(b.BanId || "");
-        const unbanBtn = b.Active
-          ? '<button type="button" onclick="revokeBan(\'' + banIdAttr + '\')">Unban</button>'
-          : "";
-        div.innerHTML =
-          "<div><strong>" +
-          reasonText +
-          "</strong><br/><span>Active: " +
-          activeText +
-          " • Expires: " +
-          expiresText +
-          "</span></div>" +
-          unbanBtn;
+
+        const info = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = b.Reason || "Banned";
+        const span = document.createElement("span");
+        span.textContent = "Active: " + Boolean(b.Active) + " • Expires: " + (b.Expires || "Permanent");
+
+        info.appendChild(strong);
+        info.appendChild(document.createElement("br"));
+        info.appendChild(span);
+        div.appendChild(info);
+
+        if (b.Active && b.BanId) {
+          const unbanBtn = document.createElement("button");
+          unbanBtn.type = "button";
+          unbanBtn.textContent = "Unban";
+          unbanBtn.addEventListener("click", () => revokeBan(b.BanId));
+          div.appendChild(unbanBtn);
+        }
+
         activeBansList.appendChild(div);
       });
     });
