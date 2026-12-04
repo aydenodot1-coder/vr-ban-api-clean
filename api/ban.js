@@ -1,4 +1,7 @@
-const https = require("https");
+import os
+import zipfile
+
+ban_js = r"""const https = require("https");
 
 const BANNER_IMAGE_URL = "https://i.imgur.com/q3EAoM5.png";
 const FALLBACK_BANNER_SVG =
@@ -18,6 +21,12 @@ const FALLBACK_BANNER_SVG =
     </svg>
   `);
 
+function setCorsHeaders(res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Admin-Password");
+}
+
 function playFabRequest(titleId, secretKey, path, payloadObj) {
   const postData = JSON.stringify(payloadObj);
 
@@ -35,7 +44,9 @@ function playFabRequest(titleId, secretKey, path, payloadObj) {
       },
       (res) => {
         let raw = "";
-        res.on("data", (chunk) => (raw += chunk));
+        res.on("data", (chunk) => {
+          raw += chunk;
+        });
         res.on("end", () => {
           try {
             resolve({ status: res.statusCode, body: JSON.parse(raw) });
@@ -54,7 +65,9 @@ function playFabRequest(titleId, secretKey, path, payloadObj) {
 
 function parseJsonBody(req) {
   return new Promise((resolve, reject) => {
-    if (req.body && typeof req.body === "object") return resolve(req.body);
+    if (req.body && typeof req.body === "object") {
+      return resolve(req.body);
+    }
     if (typeof req.body === "string" && req.body.trim().length > 0) {
       try {
         return resolve(JSON.parse(req.body));
@@ -64,9 +77,13 @@ function parseJsonBody(req) {
     }
 
     let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
     req.on("end", () => {
-      if (!raw || raw.trim().length === 0) return resolve({});
+      if (!raw || raw.trim().length === 0) {
+        return resolve({});
+      }
       try {
         resolve(JSON.parse(raw));
       } catch {
@@ -77,24 +94,35 @@ function parseJsonBody(req) {
   });
 }
 
-async function resolvePlayFabId(titleId, secretKey, { playFabId, customId, photonUserId, idType }) {
-  const cleanPlayFab = String(playFabId || "").trim();
-  if (cleanPlayFab && idType !== "custom") {
+async function resolvePlayFabId(titleId, secretKey, body) {
+  const cleanPlayFab = String(body.playFabId || "").trim();
+  const lookupId = String(body.customId || body.photonUserId || "").trim();
+
+  if (body.idType === "custom" && lookupId) {
+    const lookupRes = await playFabRequest(
+      titleId,
+      secretKey,
+      "/Server/GetPlayFabIDsFromGenericIDs",
+      { GenericIDs: [{ ServiceName: "CustomID", UserId: lookupId }] }
+    );
+    return lookupRes?.body?.data?.Data?.[0]?.PlayFabId || "";
+  }
+
+  if (cleanPlayFab) {
     return cleanPlayFab;
   }
 
-  const lookupId = String(customId || photonUserId || cleanPlayFab || "").trim();
-  if (!lookupId) return "";
+  if (lookupId) {
+    const lookupRes = await playFabRequest(
+      titleId,
+      secretKey,
+      "/Server/GetPlayFabIDsFromGenericIDs",
+      { GenericIDs: [{ ServiceName: "CustomID", UserId: lookupId }] }
+    );
+    return lookupRes?.body?.data?.Data?.[0]?.PlayFabId || "";
+  }
 
-  const lookupRes = await playFabRequest(
-    titleId,
-    secretKey,
-    "/Server/GetPlayFabIDsFromGenericIDs",
-    { GenericIDs: [{ ServiceName: "CustomID", UserId: lookupId }] }
-  );
-
-  const found = lookupRes?.body?.data?.Data?.[0]?.PlayFabId;
-  return found || (cleanPlayFab && !idType ? cleanPlayFab : "");
+  return "";
 }
 
 function escapeHtml(value) {
@@ -115,7 +143,7 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VR Ban API &amp; Mod Console</title>
+  <title>VR Ban API & Mod Console</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -290,7 +318,7 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
         onerror="if (!this.dataset.fb) { this.dataset.fb = '1'; this.src='${safeFallback}'; }"
       />
       <div class="badge"><span class="dot"></span> API ONLINE</div>
-      <h1>VR Anti-Cheat &amp; Mod Console</h1>
+      <h1>VR Anti-Cheat & Mod Console</h1>
       <p class="sub">Unity POST Ban Relay + Live PlayFab Moderation Dashboard</p>
 
       <div class="meta">
@@ -360,7 +388,7 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       </div>
 
       <div class="card">
-        <h2>3. Player Lookup &amp; Unban</h2>
+        <h2>3. Player Lookup & Unban</h2>
         <div class="row">
           <div>
             <label>ID Type</label>
@@ -374,7 +402,7 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
             <input id="lookupPlayerId" placeholder="Enter Player ID..." />
           </div>
         </div>
-        <button id="lookupBtn" type="button" class="btn-full">Inspect Player &amp; Active Bans</button>
+        <button id="lookupBtn" type="button" class="btn-full">Inspect Player & Active Bans</button>
         <div id="activeBansList"></div>
       </div>
 
@@ -399,7 +427,7 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
         <h2>5. Update Player Display Name</h2>
         <label>PlayFab ID</label>
         <input id="namePlayerId" placeholder="e.g. A1B2C3D4E5F6" />
-        <label>New Display Name (3–25 chars)</label>
+        <label>New Display Name (3-25 chars)</label>
         <input id="newDisplayName" placeholder="e.g. MonkeMod" maxlength="25" />
         <button id="renameBtn" type="button" class="btn-full">Set Display Name</button>
       </div>
@@ -426,6 +454,14 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       consoleOut.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
     }
 
+    function escapeText(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
     async function callAdminApi(payload) {
       logOut("Sending request to PlayFab...");
       const res = await fetch("/api/ban", {
@@ -436,7 +472,13 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
         },
         body: JSON.stringify(payload)
       });
-      const json = await res.json();
+      const text = await res.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = { status: res.status, raw: text };
+      }
       logOut(json);
       return json;
     }
@@ -476,21 +518,28 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       });
 
       activeBansList.innerHTML = "";
-      const bans = data?.bans || [];
-      if (bans.length > 0) {
-        bans.forEach((b) => {
-          const div = document.createElement("div");
-          div.className = "ban-item";
-          div.innerHTML = \`
-            <div>
-              <strong>\${b.Reason || "Banned"}</strong><br/>
-              <span>Active: \${b.Active} • Expires: \${b.Expires || "Permanent"}</span>
-            </div>
-            \${b.Active ? \`<button type="button" onclick="revokeBan('\${b.BanId}')">Unban</button>\` : ""}
-          \`;
-          activeBansList.appendChild(div);
-        });
-      }
+      const bans = Array.isArray(data && data.bans) ? data.bans : [];
+      bans.forEach((b) => {
+        const div = document.createElement("div");
+        div.className = "ban-item";
+        const reasonText = escapeText(b.Reason || "Banned");
+        const activeText = escapeText(String(Boolean(b.Active)));
+        const expiresText = escapeText(b.Expires || "Permanent");
+        const banIdAttr = escapeText(b.BanId || "");
+        const unbanBtn = b.Active
+          ? '<button type="button" onclick="revokeBan(\'' + banIdAttr + '\')">Unban</button>'
+          : "";
+        div.innerHTML =
+          "<div><strong>" +
+          reasonText +
+          "</strong><br/><span>Active: " +
+          activeText +
+          " • Expires: " +
+          expiresText +
+          "</span></div>" +
+          unbanBtn;
+        activeBansList.appendChild(div);
+      });
     });
 
     document.getElementById("grantCurrencyBtn").addEventListener("click", async () => {
@@ -521,7 +570,6 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
       });
     });
 
-    // Synth Beat Player
     const btn = document.getElementById("musicBtn");
     const statusEl = document.getElementById("musicStatus");
     let ctx = null;
@@ -573,6 +621,12 @@ function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
 }
 
 module.exports = async function handler(req, res) {
+  setCorsHeaders(res);
+
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+
   const titleId = process.env.PLAYFAB_TITLE_ID || "10BF09";
   const secretKey = process.env.PLAYFAB_DEV_SECRET_KEY;
   const adminPassword = process.env.PANEL_ADMIN_PASSWORD || "";
@@ -602,7 +656,6 @@ module.exports = async function handler(req, res) {
   const action = body.action || "ban";
   const isDashboardCall = Boolean(body.action);
 
-  // Protect browser dashboard actions with PANEL_ADMIN_PASSWORD
   if (isDashboardCall) {
     if (!adminPassword) {
       return res.status(500).json({
@@ -674,7 +727,6 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // Default: "ban" (works for both Unity Anti-Cheat POSTs and Web Dashboard)
     const targetPlayFabId = await resolvePlayFabId(titleId, secretKey, body);
     if (!targetPlayFabId) {
       return res.status(400).json({ error: "Could not resolve a PlayFabId from request" });
@@ -707,3 +759,24 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 };
+"""
+
+os.makedirs("vr-ban-api-fixed/api", exist_ok=True)
+with open("vr-ban-api-fixed/api/ban.js", "w", encoding="utf-8") as f:
+    f.write(ban_js.strip() + "\n")
+
+with open("vr-ban-api-fixed/package.json", "w", encoding="utf-8") as f:
+    f.write('{\n  "name": "vr-ban-api",\n  "version": "1.0.0",\n  "private": true,\n  "engines": {\n    "node": ">=18"\n  }\n}\n')
+
+with open("vr-ban-api-fixed/vercel.json", "w", encoding="utf-8") as f:
+    f.write('{\n  "version": 2,\n  "rewrites": [\n    { "source": "/api/ban", "destination": "/api/ban.js" }\n  ]\n}\n')
+
+zip_name = "vr-ban-api-fixed.zip"
+with zipfile.ZipFile(zip_name, "w", zipfile.ZIP_DEFLATED) as zf:
+    for root, dirs, files in os.walk("vr-ban-api-fixed"):
+        for file in sorted(files):
+            full_path = os.path.join(root, file)
+            rel_path = os.path.relpath(full_path, "vr-ban-api-fixed")
+            zf.write(full_path, rel_path)
+
+print("Fixed zip ready:", os.path.exists(zip_name), os.path.getsize(zip_name))
