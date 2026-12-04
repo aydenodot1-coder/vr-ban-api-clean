@@ -4,7 +4,7 @@ const BANNER_IMAGE_URL = "https://i.imgur.com/q3EAoM5.png";
 const FALLBACK_BANNER_SVG =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(`
-    <svg xmlns="http://www.w3.org/2000/svg" width="640" height="220" viewBox="0 0 640 220">
+    <svg xmlns="http://www.w3.org/2000/svg" width="640" height="200" viewBox="0 0 640 200">
       <defs>
         <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stop-color="#1b0936"/>
@@ -12,13 +12,9 @@ const FALLBACK_BANNER_SVG =
           <stop offset="100%" stop-color="#09382b"/>
         </linearGradient>
       </defs>
-      <rect width="640" height="220" rx="18" fill="url(#g)"/>
-      <rect x="52" y="84" width="84" height="52" rx="16" fill="#0b1020" stroke="#00f5d4" stroke-width="3"/>
-      <circle cx="77" cy="110" r="8" fill="#00f5d4"/>
-      <circle cx="111" cy="110" r="8" fill="#ff2a85"/>
-      <text x="160" y="98" fill="#ffffff" font-family="Arial, sans-serif" font-size="30" font-weight="900">VR BAN API ONLINE</text>
-      <text x="160" y="132" fill="#00f5d4" font-family="Arial, sans-serif" font-size="15" font-weight="700">PLAYFAB + PHOTON PUN2 ANTI-CHEAT RELAY</text>
-      <text x="160" y="158" fill="#cbd5e1" font-family="Arial, sans-serif" font-size="13">GET Status UI • POST /api/ban PlayFab Enforcement</text>
+      <rect width="640" height="200" rx="18" fill="url(#g)"/>
+      <text x="40" y="92" fill="#ffffff" font-family="Arial, sans-serif" font-size="30" font-weight="900">VR MODERATION CONSOLE</text>
+      <text x="40" y="128" fill="#00f5d4" font-family="Arial, sans-serif" font-size="15" font-weight="700">PLAYFAB SERVER ADMIN + UNITY ANTI-CHEAT RELAY</text>
     </svg>
   `);
 
@@ -58,25 +54,19 @@ function playFabRequest(titleId, secretKey, path, payloadObj) {
 
 function parseJsonBody(req) {
   return new Promise((resolve, reject) => {
-    if (req.body && typeof req.body === "object") {
-      return resolve(req.body);
-    }
+    if (req.body && typeof req.body === "object") return resolve(req.body);
     if (typeof req.body === "string" && req.body.trim().length > 0) {
       try {
         return resolve(JSON.parse(req.body));
-      } catch (err) {
+      } catch {
         return reject(new Error("Invalid JSON body"));
       }
     }
 
     let raw = "";
-    req.on("data", (chunk) => {
-      raw += chunk;
-    });
+    req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
-      if (!raw || raw.trim().length === 0) {
-        return resolve({});
-      }
+      if (!raw || raw.trim().length === 0) return resolve({});
       try {
         resolve(JSON.parse(raw));
       } catch {
@@ -87,6 +77,26 @@ function parseJsonBody(req) {
   });
 }
 
+async function resolvePlayFabId(titleId, secretKey, { playFabId, customId, photonUserId, idType }) {
+  const cleanPlayFab = String(playFabId || "").trim();
+  if (cleanPlayFab && idType !== "custom") {
+    return cleanPlayFab;
+  }
+
+  const lookupId = String(customId || photonUserId || cleanPlayFab || "").trim();
+  if (!lookupId) return "";
+
+  const lookupRes = await playFabRequest(
+    titleId,
+    secretKey,
+    "/Server/GetPlayFabIDsFromGenericIDs",
+    { GenericIDs: [{ ServiceName: "CustomID", UserId: lookupId }] }
+  );
+
+  const found = lookupRes?.body?.data?.Data?.[0]?.PlayFabId;
+  return found || (cleanPlayFab && !idType ? cleanPlayFab : "");
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -95,7 +105,7 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function renderOnlinePage(titleId, hasSecretKey) {
+function renderDashboardPage(titleId, hasSecretKey, hasPanelPassword) {
   const safeTitle = escapeHtml(titleId);
   const safeImg = escapeHtml(BANNER_IMAGE_URL);
   const safeFallback = escapeHtml(FALLBACK_BANNER_SVG);
@@ -105,35 +115,39 @@ function renderOnlinePage(titleId, hasSecretKey) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VR Ban API — ONLINE</title>
+  <title>VR Ban API &amp; Mod Console</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       min-height: 100vh;
-      display: grid;
-      place-items: center;
       background: radial-gradient(circle at top, #1d1135, #090b12 72%);
       color: #f8fafc;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      padding: 20px;
+      padding: 24px 16px 48px;
+      display: flex;
+      justify-content: center;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 860px;
+      display: grid;
+      gap: 18px;
     }
     .card {
-      width: 100%;
-      max-width: 560px;
       background: rgba(15, 23, 42, 0.92);
-      border: 1px solid rgba(0, 245, 212, 0.35);
-      border-radius: 22px;
-      padding: 24px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 32px rgba(0, 245, 212, 0.14);
-      text-align: center;
+      border: 1px solid rgba(0, 245, 212, 0.28);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     }
+    .hero { text-align: center; }
     .banner {
       width: 100%;
-      max-height: 230px;
+      max-height: 210px;
       object-fit: cover;
-      border-radius: 16px;
+      border-radius: 14px;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      margin-bottom: 18px;
+      margin-bottom: 16px;
       background: #0f172a;
     }
     .badge {
@@ -146,9 +160,9 @@ function renderOnlinePage(titleId, hasSecretKey) {
       border: 1px solid rgba(16, 185, 129, 0.45);
       color: #34d399;
       font-weight: 800;
-      font-size: 13px;
+      font-size: 12px;
       letter-spacing: 1.2px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .dot {
       width: 9px;
@@ -162,37 +176,61 @@ function renderOnlinePage(titleId, hasSecretKey) {
       0%, 100% { transform: scale(1); opacity: 1; }
       50% { transform: scale(1.35); opacity: 0.65; }
     }
-    h1 {
-      font-size: 28px;
-      font-weight: 900;
-      margin-bottom: 8px;
-    }
-    .sub {
-      color: #94a3b8;
-      font-size: 14px;
-      margin-bottom: 18px;
-    }
+    h1 { font-size: 26px; font-weight: 900; margin-bottom: 6px; }
+    h2 { font-size: 17px; font-weight: 800; margin-bottom: 12px; color: #00f5d4; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
     .meta {
       display: flex;
       justify-content: center;
       gap: 10px;
       flex-wrap: wrap;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
     .pill {
       background: rgba(30, 41, 59, 0.92);
       border: 1px solid rgba(148, 163, 184, 0.24);
       border-radius: 10px;
-      padding: 8px 12px;
+      padding: 7px 12px;
       font-size: 12px;
       color: #e2e8f0;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 18px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    input, select {
+      width: 100%;
+      background: #0b1220;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: #f8fafc;
+      font-size: 13px;
+      margin-bottom: 12px;
+      outline: none;
+    }
+    input:focus, select:focus {
+      border-color: #00f5d4;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
     }
     button {
       cursor: pointer;
       border: none;
-      border-radius: 12px;
-      padding: 12px 24px;
-      font-size: 14px;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 13px;
       font-weight: 800;
       color: #071018;
       background: linear-gradient(90deg, #00f5d4, #38bdf8);
@@ -200,61 +238,311 @@ function renderOnlinePage(titleId, hasSecretKey) {
     }
     button:hover { transform: translateY(-1px); filter: brightness(1.06); }
     button:active { transform: translateY(1px); }
+    .btn-danger {
+      background: linear-gradient(90deg, #fb7185, #ef4444);
+      color: #fff;
+      width: 100%;
+    }
+    .btn-secondary {
+      background: rgba(51, 65, 85, 0.95);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+    }
+    .btn-full { width: 100%; }
     .music-status {
-      margin-top: 10px;
+      margin-top: 8px;
       font-size: 12px;
       color: #a5b4fc;
+    }
+    pre {
+      background: #060a12;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 12px;
+      color: #34d399;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 280px;
+    }
+    .ban-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: #0b1220;
+      border: 1px solid rgba(248, 113, 113, 0.3);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      font-size: 12px;
     }
   </style>
 </head>
 <body>
-  <div class="card">
-    <img
-      class="banner"
-      src="${safeImg}"
-      alt="VR Ban API Banner"
-      onerror="if (!this.dataset.fb) { this.dataset.fb = '1'; this.src='${safeFallback}'; }"
-    />
-    <div class="badge"><span class="dot"></span> API ONLINE</div>
-    <h1>VR Anti-Cheat Ban Endpoint</h1>
-    <p class="sub">Ready for Unity POST ban requests &amp; PlayFab Server enforcement.</p>
+  <div class="wrap">
+    <div class="card hero">
+      <img
+        class="banner"
+        src="${safeImg}"
+        alt="VR Ban API Banner"
+        onerror="if (!this.dataset.fb) { this.dataset.fb = '1'; this.src='${safeFallback}'; }"
+      />
+      <div class="badge"><span class="dot"></span> API ONLINE</div>
+      <h1>VR Anti-Cheat &amp; Mod Console</h1>
+      <p class="sub">Unity POST Ban Relay + Live PlayFab Moderation Dashboard</p>
 
-    <div class="meta">
-      <div class="pill">Title ID: <strong>${safeTitle}</strong></div>
-      <div class="pill">Secret Key Env: <strong>${hasSecretKey ? "CONFIGURED" : "MISSING"}</strong></div>
+      <div class="meta">
+        <div class="pill">Title ID: <strong>${safeTitle}</strong></div>
+        <div class="pill">Secret Key: <strong>${hasSecretKey ? "CONFIGURED" : "MISSING"}</strong></div>
+        <div class="pill">Admin Lock: <strong>${hasPanelPassword ? "ENABLED" : "SET PANEL_ADMIN_PASSWORD"}</strong></div>
+      </div>
+
+      <button id="musicBtn" type="button">Play Synth Music</button>
+      <div class="music-status" id="musicStatus">Music paused — click button to start beat</div>
     </div>
 
-    <button id="musicBtn" type="button">Play Synth Music</button>
-    <div class="music-status" id="musicStatus">Music paused — click button to start beat</div>
+    <div class="card">
+      <h2>1. Admin Key Unlock</h2>
+      <p class="sub">Enter your <code>PANEL_ADMIN_PASSWORD</code> from Vercel to unlock ban, lookup, and reward tools.</p>
+      <div class="row">
+        <input id="adminPass" type="password" placeholder="Admin Password..." />
+        <button id="savePassBtn" type="button" class="btn-secondary">Save Password Locally</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>2. Ban Player</h2>
+        <div class="row">
+          <div>
+            <label>ID Type</label>
+            <select id="banIdType">
+              <option value="playfab">PlayFab ID</option>
+              <option value="custom">Custom ID / Photon ID</option>
+            </select>
+          </div>
+          <div>
+            <label>Player ID</label>
+            <input id="banPlayerId" placeholder="e.g. A1B2C3D4E5F6" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Reason Preset</label>
+            <select id="banReason">
+              <option value="Cheating / Mods">Cheating / Mods</option>
+              <option value="Speed Hacks">Speed Hacks</option>
+              <option value="Long Arms / Reach">Long Arms / Reach</option>
+              <option value="Flying / NoClip">Flying / NoClip</option>
+              <option value="Toxicity / Slurs">Toxicity / Slurs</option>
+              <option value="Ban Evasion">Ban Evasion</option>
+            </select>
+          </div>
+          <div>
+            <label>Duration</label>
+            <select id="banHours">
+              <option value="1">1 Hour</option>
+              <option value="24" selected>24 Hours (1 Day)</option>
+              <option value="168">168 Hours (7 Days)</option>
+              <option value="720">720 Hours (30 Days)</option>
+              <option value="0">Permanent (0)</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Extra Details (Optional)</label>
+        <input id="banDetail" placeholder="e.g. Detected in Forest lobby #4" />
+
+        <button id="banBtn" type="button" class="btn-danger">Execute PlayFab Ban</button>
+      </div>
+
+      <div class="card">
+        <h2>3. Player Lookup &amp; Unban</h2>
+        <div class="row">
+          <div>
+            <label>ID Type</label>
+            <select id="lookupIdType">
+              <option value="playfab">PlayFab ID</option>
+              <option value="custom">Custom ID / Photon ID</option>
+            </select>
+          </div>
+          <div>
+            <label>Player ID</label>
+            <input id="lookupPlayerId" placeholder="Enter Player ID..." />
+          </div>
+        </div>
+        <button id="lookupBtn" type="button" class="btn-full">Inspect Player &amp; Active Bans</button>
+        <div id="activeBansList"></div>
+      </div>
+
+      <div class="card">
+        <h2>4. Grant Virtual Currency</h2>
+        <div class="row">
+          <div>
+            <label>PlayFab ID</label>
+            <input id="currencyPlayerId" placeholder="e.g. A1B2C3D4E5F6" />
+          </div>
+          <div>
+            <label>Currency Code (2 chars)</label>
+            <input id="currencyCode" value="SR" maxlength="2" placeholder="SR" />
+          </div>
+        </div>
+        <label>Amount to Grant</label>
+        <input id="currencyAmount" type="number" value="500" min="1" />
+        <button id="grantCurrencyBtn" type="button" class="btn-full">Send Currency</button>
+      </div>
+
+      <div class="card">
+        <h2>5. Update Player Display Name</h2>
+        <label>PlayFab ID</label>
+        <input id="namePlayerId" placeholder="e.g. A1B2C3D4E5F6" />
+        <label>New Display Name (3–25 chars)</label>
+        <input id="newDisplayName" placeholder="e.g. MonkeMod" maxlength="25" />
+        <button id="renameBtn" type="button" class="btn-full">Set Display Name</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Console Output</h2>
+      <pre id="consoleOut">Ready. Enter your admin password and run an action above.</pre>
+    </div>
   </div>
 
   <script>
+    const passInput = document.getElementById("adminPass");
+    const consoleOut = document.getElementById("consoleOut");
+    const activeBansList = document.getElementById("activeBansList");
+
+    passInput.value = localStorage.getItem("vr_mod_pass") || "";
+    document.getElementById("savePassBtn").addEventListener("click", () => {
+      localStorage.setItem("vr_mod_pass", passInput.value);
+      logOut({ status: "Saved admin password in this browser." });
+    });
+
+    function logOut(data) {
+      consoleOut.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+    }
+
+    async function callAdminApi(payload) {
+      logOut("Sending request to PlayFab...");
+      const res = await fetch("/api/ban", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Password": passInput.value
+        },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      logOut(json);
+      return json;
+    }
+
+    document.getElementById("banBtn").addEventListener("click", async () => {
+      const idType = document.getElementById("banIdType").value;
+      const idVal = document.getElementById("banPlayerId").value.trim();
+      if (!idVal) return logOut({ error: "Please enter a Player ID first." });
+
+      await callAdminApi({
+        action: "ban",
+        idType,
+        playFabId: idType === "playfab" ? idVal : "",
+        customId: idType === "custom" ? idVal : "",
+        reason: document.getElementById("banReason").value,
+        detail: document.getElementById("banDetail").value.trim(),
+        durationHours: Number(document.getElementById("banHours").value)
+      });
+    });
+
+    async function revokeBan(banId) {
+      await callAdminApi({ action: "unban", banId });
+      document.getElementById("lookupBtn").click();
+    }
+    window.revokeBan = revokeBan;
+
+    document.getElementById("lookupBtn").addEventListener("click", async () => {
+      const idType = document.getElementById("lookupIdType").value;
+      const idVal = document.getElementById("lookupPlayerId").value.trim();
+      if (!idVal) return logOut({ error: "Please enter a Player ID to inspect." });
+
+      const data = await callAdminApi({
+        action: "lookup",
+        idType,
+        playFabId: idType === "playfab" ? idVal : "",
+        customId: idType === "custom" ? idVal : ""
+      });
+
+      activeBansList.innerHTML = "";
+      const bans = data?.bans || [];
+      if (bans.length > 0) {
+        bans.forEach((b) => {
+          const div = document.createElement("div");
+          div.className = "ban-item";
+          div.innerHTML = \`
+            <div>
+              <strong>\${b.Reason || "Banned"}</strong><br/>
+              <span>Active: \${b.Active} • Expires: \${b.Expires || "Permanent"}</span>
+            </div>
+            \${b.Active ? \`<button type="button" onclick="revokeBan('\${b.BanId}')">Unban</button>\` : ""}
+          \`;
+          activeBansList.appendChild(div);
+        });
+      }
+    });
+
+    document.getElementById("grantCurrencyBtn").addEventListener("click", async () => {
+      const playFabId = document.getElementById("currencyPlayerId").value.trim();
+      const virtualCurrency = document.getElementById("currencyCode").value.trim().toUpperCase();
+      const amount = Number(document.getElementById("currencyAmount").value);
+      if (!playFabId || !virtualCurrency || !amount) {
+        return logOut({ error: "Fill out PlayFab ID, Currency Code, and Amount." });
+      }
+      await callAdminApi({
+        action: "grant_currency",
+        playFabId,
+        virtualCurrency,
+        amount
+      });
+    });
+
+    document.getElementById("renameBtn").addEventListener("click", async () => {
+      const playFabId = document.getElementById("namePlayerId").value.trim();
+      const displayName = document.getElementById("newDisplayName").value.trim();
+      if (!playFabId || !displayName) {
+        return logOut({ error: "Fill out PlayFab ID and Display Name." });
+      }
+      await callAdminApi({
+        action: "set_name",
+        playFabId,
+        displayName
+      });
+    });
+
+    // Synth Beat Player
     const btn = document.getElementById("musicBtn");
     const statusEl = document.getElementById("musicStatus");
     let ctx = null;
     let timer = null;
     let playing = false;
     let step = 0;
-
     const notes = [220.0, 261.63, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66];
 
     function playStep() {
       if (!ctx || !playing) return;
       const now = ctx.currentTime;
       const freq = notes[step % notes.length];
-
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "triangle";
       osc.frequency.setValueAtTime(freq, now);
-
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-
       osc.connect(gain);
       gain.connect(ctx.destination);
-
       osc.start(now);
       osc.stop(now + 0.23);
       step++;
@@ -266,9 +554,7 @@ function renderOnlinePage(titleId, hasSecretKey) {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           ctx = new AudioCtx();
         }
-        if (ctx.state === "suspended") {
-          await ctx.resume();
-        }
+        if (ctx.state === "suspended") await ctx.resume();
         playing = true;
         btn.textContent = "Stop Music";
         statusEl.textContent = "Playing synth loop...";
@@ -289,10 +575,13 @@ function renderOnlinePage(titleId, hasSecretKey) {
 module.exports = async function handler(req, res) {
   const titleId = process.env.PLAYFAB_TITLE_ID || "10BF09";
   const secretKey = process.env.PLAYFAB_DEV_SECRET_KEY;
+  const adminPassword = process.env.PANEL_ADMIN_PASSWORD || "";
 
   if (req.method === "GET") {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.status(200).send(renderOnlinePage(titleId, Boolean(secretKey)));
+    return res
+      .status(200)
+      .send(renderDashboardPage(titleId, Boolean(secretKey), Boolean(adminPassword)));
   }
 
   if (req.method !== "POST") {
@@ -310,43 +599,91 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: err.message });
   }
 
-  const {
-    playFabId,
-    photonUserId,
-    customId,
-    reason,
-    detail,
-    durationHours
-  } = body || {};
+  const action = body.action || "ban";
+  const isDashboardCall = Boolean(body.action);
 
-  let targetPlayFabId = playFabId || "";
+  // Protect browser dashboard actions with PANEL_ADMIN_PASSWORD
+  if (isDashboardCall) {
+    if (!adminPassword) {
+      return res.status(500).json({
+        error: "Set PANEL_ADMIN_PASSWORD in Vercel Environment Variables to use the web panel."
+      });
+    }
+    const providedPass = req.headers["x-admin-password"] || "";
+    if (providedPass !== adminPassword) {
+      return res.status(401).json({ error: "Invalid Admin Password" });
+    }
+  }
 
   try {
-    const lookupId = customId || photonUserId;
-    if (!targetPlayFabId && lookupId) {
-      const lookupRes = await playFabRequest(
-        titleId,
-        secretKey,
-        "/Server/GetPlayFabIDsFromGenericIDs",
-        {
-          GenericIDs: [{ ServiceName: "CustomID", UserId: String(lookupId) }]
-        }
-      );
-
-      const found = lookupRes?.body?.data?.Data?.[0]?.PlayFabId;
-      if (found) {
-        targetPlayFabId = found;
-      }
+    if (action === "unban") {
+      if (!body.banId) return res.status(400).json({ error: "Missing banId" });
+      const unbanRes = await playFabRequest(titleId, secretKey, "/Server/RevokeBans", {
+        BanIds: [String(body.banId)]
+      });
+      return res.status(200).json({ success: true, playFabResponse: unbanRes.body });
     }
 
+    if (action === "grant_currency") {
+      const targetId = await resolvePlayFabId(titleId, secretKey, body);
+      if (!targetId) return res.status(400).json({ error: "Could not resolve PlayFabId" });
+
+      const grantRes = await playFabRequest(
+        titleId,
+        secretKey,
+        "/Server/AddUserVirtualCurrency",
+        {
+          PlayFabId: targetId,
+          VirtualCurrency: String(body.virtualCurrency || "SR").toUpperCase(),
+          Amount: Number(body.amount) || 0
+        }
+      );
+      return res.status(200).json({ success: true, playFabId: targetId, playFabResponse: grantRes.body });
+    }
+
+    if (action === "set_name") {
+      const targetId = await resolvePlayFabId(titleId, secretKey, body);
+      if (!targetId) return res.status(400).json({ error: "Could not resolve PlayFabId" });
+
+      const nameRes = await playFabRequest(
+        titleId,
+        secretKey,
+        "/Admin/UpdateUserTitleDisplayName",
+        {
+          PlayFabId: targetId,
+          DisplayName: String(body.displayName || "").slice(0, 25)
+        }
+      );
+      return res.status(200).json({ success: true, playFabId: targetId, playFabResponse: nameRes.body });
+    }
+
+    if (action === "lookup") {
+      const targetId = await resolvePlayFabId(titleId, secretKey, body);
+      if (!targetId) return res.status(400).json({ error: "Player not found" });
+
+      const [accountRes, bansRes] = await Promise.all([
+        playFabRequest(titleId, secretKey, "/Server/GetUserAccountInfo", { PlayFabId: targetId }),
+        playFabRequest(titleId, secretKey, "/Server/GetUserBans", { PlayFabId: targetId })
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        playFabId: targetId,
+        accountInfo: accountRes.body?.data?.UserInfo || accountRes.body,
+        bans: bansRes.body?.data?.BanData || []
+      });
+    }
+
+    // Default: "ban" (works for both Unity Anti-Cheat POSTs and Web Dashboard)
+    const targetPlayFabId = await resolvePlayFabId(titleId, secretKey, body);
     if (!targetPlayFabId) {
       return res.status(400).json({ error: "Could not resolve a PlayFabId from request" });
     }
 
-    const hours = Number(durationHours) || 0;
-    const banReason = detail
-      ? `${reason || "Anti-Cheat Violation"} - ${detail}`
-      : (reason || "Anti-Cheat Violation");
+    const hours = Number(body.durationHours) || 0;
+    const banReason = body.detail
+      ? `${body.reason || "Anti-Cheat Violation"} - ${body.detail}`
+      : (body.reason || "Anti-Cheat Violation");
 
     const banObj = {
       PlayFabId: String(targetPlayFabId),
