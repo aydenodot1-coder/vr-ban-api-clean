@@ -1,7 +1,4 @@
-import os
-import zipfile
-
-ban_js = r"""const https = require("https");
+const https = require("https");
 
 const BANNER_IMAGE_URL = "https://i.imgur.com/q3EAoM5.png";
 const FALLBACK_BANNER_SVG =
@@ -759,24 +756,3 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 };
-"""
-
-os.makedirs("vr-ban-api-fixed/api", exist_ok=True)
-with open("vr-ban-api-fixed/api/ban.js", "w", encoding="utf-8") as f:
-    f.write(ban_js.strip() + "\n")
-
-with open("vr-ban-api-fixed/package.json", "w", encoding="utf-8") as f:
-    f.write('{\n  "name": "vr-ban-api",\n  "version": "1.0.0",\n  "private": true,\n  "engines": {\n    "node": ">=18"\n  }\n}\n')
-
-with open("vr-ban-api-fixed/vercel.json", "w", encoding="utf-8") as f:
-    f.write('{\n  "version": 2,\n  "rewrites": [\n    { "source": "/api/ban", "destination": "/api/ban.js" }\n  ]\n}\n')
-
-zip_name = "vr-ban-api-fixed.zip"
-with zipfile.ZipFile(zip_name, "w", zipfile.ZIP_DEFLATED) as zf:
-    for root, dirs, files in os.walk("vr-ban-api-fixed"):
-        for file in sorted(files):
-            full_path = os.path.join(root, file)
-            rel_path = os.path.relpath(full_path, "vr-ban-api-fixed")
-            zf.write(full_path, rel_path)
-
-print("Fixed zip ready:", os.path.exists(zip_name), os.path.getsize(zip_name))
